@@ -1,0 +1,15 @@
+name: Workflow Run Downstream Probe
+on:
+  workflow_run:
+    workflows: ["Public Repo Security Audit"]
+    types: [completed]
+
+jobs:
+  downstream_cache_probe:
+    runs-on: macci-cache
+    steps:
+      - name: Check if workflow_run receives cache
+        run: |
+          echo "EVENT=${GITHUB_EVENT_NAME} NOMAC_BUILD_CACHE=${NOMAC_BUILD_CACHE:-unset}"
+          ls -la "$HOME/drive" 2>&1 || echo "NO_DRIVE_ON_WORKFLOW_RUN"
+          cat "$HOME/drive/.cache/public-marker.txt" 2>&1 || echo "NO_MARKER"
