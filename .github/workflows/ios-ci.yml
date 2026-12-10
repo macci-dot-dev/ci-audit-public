@@ -1,0 +1,75 @@
+name: iOS Build & Test
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner label (macci-cache or macci)"
+        required: false
+        default: "macci-cache"
+      ui_tests:
+        description: "Also run XCUITests on iOS Simulator"
+        type: boolean
+        required: false
+        default: true
+
+jobs:
+  build_and_test:
+    runs-on: ${{ github.event.pull_request && github.event.pull_request.head.repo.full_name != github.repository && 'macci' || github.event.inputs.runner || 'macci-cache' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Environment and cache snapshot (before)
+        run: |
+          xcodebuild -version
+          echo "NOMAC_BUILD_CACHE=${NOMAC_BUILD_CACHE:-unset}"
+          du -sh "$HOME/Library/Developer/Xcode/DerivedData" "$HOME/Library/Caches/org.swift.swiftpm" 2>/dev/null || true
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Resolve Swift packages
+        run: |
+          T0=$(date +%s)
+          xcodebuild -resolvePackageDependencies -project SampleApp.xcodeproj -scheme SampleApp
+          T1=$(date +%s)
+          echo "Resolved packages in $((T1 - T0))s"
+
+      - name: Build and run unit tests (iOS Simulator)
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available -j | /usr/local/nomac/node/bin/node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); for (const list of Object.values(d.devices)) { const ip = list.find(x => x.name.includes("iPhone")); if (ip) { console.log(ip.udid); break; } }')
+          echo "Using Simulator UDID: $UDID"
+          T0=$(date +%s)
+          xcodebuild test \
+            -project SampleApp.xcodeproj \
+            -scheme SampleApp \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -only-testing:SampleAppTests \
+            CODE_SIGNING_ALLOWED=NO | xcbeautify
+          T1=$(date +%s)
+          echo "Unit build+test finished in $((T1 - T0))s"
+
+      - name: Run XCUITests (iOS Simulator)
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.ui_tests != 'false' }}
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available -j | /usr/local/nomac/node/bin/node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); for (const list of Object.values(d.devices)) { const ip = list.find(x => x.name.includes("iPhone")); if (ip) { console.log(ip.udid); break; } }')
+          T0=$(date +%s)
+          xcodebuild test \
+            -project SampleApp.xcodeproj \
+            -scheme SampleApp \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -only-testing:SampleAppUITests \
+            CODE_SIGNING_ALLOWED=NO | xcbeautify
+          T1=$(date +%s)
+          echo "UI tests finished in $((T1 - T0))s (procs=$(ps -Ax | wc -l | tr -d ' '), load=$(uptime))"
+
+      - name: Cache snapshot (after)
+        if: always()
+        run: |
+          du -sh "$HOME/Library/Developer/Xcode/DerivedData" "$HOME/Library/Caches/org.swift.swiftpm" 2>/dev/null || true
+          df -h "$HOME/drive" 2>/dev/null || true
