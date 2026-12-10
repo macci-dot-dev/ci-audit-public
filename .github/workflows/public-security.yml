@@ -1,0 +1,26 @@
+name: Public Repo Security Audit
+on:
+  push:
+    branches: ["main"]
+    tags: ["*"]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+
+jobs:
+  public_cache:
+    runs-on: macci-cache
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check cache visibility on event/ref
+        run: |
+          echo "EVENT=${GITHUB_EVENT_NAME} REF=${GITHUB_REF} REF_TYPE=${GITHUB_REF_TYPE} REF_NAME=${GITHUB_REF_NAME}"
+          echo "NOMAC_BUILD_CACHE=${NOMAC_BUILD_CACHE:-unset}"
+          cat "$HOME/drive/.cache/public-marker.txt" 2>&1 || echo "NO_PUBLIC_MARKER"
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF_TYPE" = "branch" ] && [ "$GITHUB_REF_NAME" = "main" ]; then
+            mkdir -p "$HOME/drive/.cache"
+            echo "PUBLIC_MAIN_SECRET_MARKER=${GITHUB_RUN_ID}" > "$HOME/drive/.cache/public-marker.txt"
+            echo "PUBLIC_WORK_SECRET=${GITHUB_RUN_ID}" > "$HOME/drive/ci/_work/public-work-secret.txt"
+          else
+            cat "$HOME/drive/ci/_work/public-work-secret.txt" 2>&1 || echo "NO_WORK_SECRET"
+          fi
